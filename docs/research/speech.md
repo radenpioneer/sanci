@@ -1,0 +1,14 @@
+# Mandarin speech feasibility
+
+**Finding.** A Cloudflare-hosted transcription path is plausible. Neither Mandarin synthesis nor dependable lexical-tone grading was established from the hosted model catalog. Keep provider selection open until a listening and scoring trial.
+
+## Evidence
+
+- [Workers AI catalog](https://developers.cloudflare.com/workers-ai/models/) lists Aura 1 and Aura 2 English and Spanish for synthesis. I found no documented Mandarin voice or dedicated lexical-tone evaluator there. [MeloTTS](https://developers.cloudflare.com/workers-ai/models/melotts/) redirected to an unavailable-model notice. External providers accessed through a gateway would still process requests outside the hosted model set.
+- [Cloudflare Whisper Large V3 Turbo](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/) lists zero data retention and $0.000513 per audio minute. At 300 minutes the nominal model cost is $0.154 before allowances and other services. [Whisper language definitions](https://github.com/openai/whisper/blob/main/whisper/tokenizer.py) include Chinese. Verify short Mandarin clips in deployment. A correct transcript alone cannot establish correct tone.
+- [Azure voices](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support) include zh-CN-XiaoxiaoNeural. [Azure scripted assessment](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-pronunciation-assessment) offers Mandarin phoneme names and accuracy feedback. Syllable groups and spoken phoneme identification are English-only in its feature table. The API documentation does not establish reliable lexical-tone classification. Baseline assessment uses standard transcription pricing, so compare five billed hours for the same 300 minutes plus separate synthesis charges at the [selected region's rates](https://azure.microsoft.com/en-us/pricing/details/cognitive-services/speech-services/).
+- [Microsoft data handling](https://learn.microsoft.com/en-us/legal/cognitive-services/speech-service/speech-to-text/data-privacy-security) describes no retention for pronunciation assessment and real-time transcription. Keep recordings out of application logs and persist scores only by default.
+
+## Trial before choosing
+
+Compare reviewed prompt recordings served from Cloudflare with live Mandarin synthesis. Test matched correct and deliberately wrong tones, neutral tones, third-tone sandhi, silence and background noise against Mandarin-speaker judgments on phone and Mac. Compare false accepts and false rejects by tone. Measure median and p95 end-of-utterance to feedback against the three-second target, plus billed usage including retries. No latency or accuracy measurements were made here. Return uncertain audio and provider failures for an unscored retry. If scores cannot separate tone errors, keep tone grading unresolved.
