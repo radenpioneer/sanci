@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sanci · Prototipe tulisan tangan</title>
+<style>
+body{font:16px/1.45 system-ui;color:#203834;background:#f6f6ee;max-width:560px;margin:2rem auto;padding:0 16px}
+h1,p{margin:.6rem 0}small{color:#496861}button{font:inherit;color:inherit;background:white;border:1px solid #b5c8bf;border-radius:10px;padding:10px;margin:2px;cursor:pointer}
+button[aria-pressed=true],#submit{background:#006453;color:white}button:disabled{opacity:.45;cursor:auto}
+canvas{width:min(100%,320px,44vh);display:block;margin:10px auto;background:white;outline:1px solid #aac2b9;touch-action:none;cursor:crosshair}
+#controls{text-align:center}#feedback{color:#006453;font-weight:600}section{margin:24px 0;border-top:1px solid #b5c8bf}
+</style>
+<small>SANCI · PROTOTIPE SEKALI PAKAI</small>
+<h1>Menulis dari ingatan</h1>
+<p>Apakah satu bidang tulis cukup untuk dua aksara jika koreksi baru muncul setelah seluruh kata dikirim?</p>
+<button id="blind">Uji ingatan</button><button id="guide">Latihan berpandu</button>
+<button id="hear">Dengarkan</button>
+<p id="sound" role="status"></p>
+<div id="controls">
+<div id="cells"></div>
+<canvas width="600" height="600" aria-label="Bidang tulis"></canvas>
+<button id="undo">Urungkan</button><button id="clearAll">Hapus aksara</button><button id="next">Berikutnya</button>
+<p id="feedback" aria-live="polite"></p>
+<button id="submit">Periksa kata</button><button id="restart">Ulangi</button>
+</div>
+<section>
+<h3>Coba simulasi</h3>
+<div id="tabs"></div>
+<p id="description"></p><div id="steps"></div>
+</section>
+<small>Contoh sintetis. Hanya arah, urutan, dan posisi kasar goresan yang diperiksa. Semua coretan hilang saat halaman ditutup. Suara mengikuti layanan peramban.</small>
+<script>
+const shapes = {
+  十:[[17,43,83,43],[50,12,50,88]],
+  二:[[28,28,72,28],[12,72,88,72]],
+  三:[[22,22,78,22],[30,48,70,48],[11,79,89,79]]
+}
+function start(guided=false,word='十二'){
+  return {guided,word,ink:[[],[]],cell:0,submitted:false}
+}
+function change(s,action,value){
+  if(action==='cell')return {...s,cell:value}
+  if(s.submitted)return s
+  if(action==='submit')return {...s,submitted:s.ink.every(a=>a.length>0)}
+  const ink=s.ink.slice(), a=ink[s.cell]
+  ink[s.cell]=action==='draw'?[...a,value]:action==='undo'?a.slice(0,-1):[]
+  return {...s,ink}
+}
+function correction(s,i){
+  const target=shapes[s.word[i]], strokes=s.ink[i]
+  for(let k=0;k<strokes.length;k++){
+    if(!target[k])return 'Ada goresan berlebih.'
+    const [x,y,u,v]=target[k], line=strokes[k], [a,b]=line[0], [c,d]=line.at(-1)
+    const vertical=x===u, dx=c-a,dy=d-b
+    if(vertical ? dy<22||Math.abs(dx)>dy*.45 : dx<22||Math.abs(dy)>dx*.45)
+      return 'Goresan '+(k+1)+(vertical?' dari atas ke bawah.':' dari kiri ke kanan.')
+    if(Math.max(Math.abs(a-x),Math.abs(b-y),Math.abs(c-u),Math.abs(d-v))>19)
+      return 'Periksa urutan, posisi, atau panjang goresan '+(k+1)+'.'
+  }
+  return strokes.length===target.length?'Sesuai contoh.':s.submitted?'Goresan kurang.':'Ikuti garis hijau.'
+}
+</script>
+<script>
+const $=id=>document.getElementById(id), pad=document.querySelector('canvas'), pen=pad.getContext('2d')
+let state=start(),draft=null,pointer=null
+function line(points,color,width){
+  pen.beginPath();pen.strokeStyle=color;pen.lineWidth=width;pen.lineCap='round'
+  points.forEach(([x,y])=>pen.lineTo(x*6,y*6));pen.stroke()
+}
+function paint(){
+  pen.clearRect(0,0,600,600)
+  line([[50,0],[50,100]],'#d8dfdc',2);line([[0,50],[100,50]],'#d8dfdc',2)
+  const {cell,word,ink,guided,submitted}=state
+  if(guided||submitted) shapes[word[cell]].forEach(([x,y,u,v],k)=>
+    line([[x,y],[u,v]],guided&&k===ink[cell].length?'#60bea6':'#d9e7e2',33))
+  ink[cell].forEach(p=>line(p,'#203834',19))
+  if(draft)line(draft,'#203834',19)
+}
+function render(s){
+  state=s;draft=pointer=null
+  const {guided,word,cell,ink,submitted}=s
+  $('blind').setAttribute('aria-pressed',!guided);$('guide').setAttribute('aria-pressed',guided)
+  $('cells').replaceChildren(...ink.map((a,i)=>{
+    const b=document.createElement('button')
+    b.textContent=(guided||submitted?word[i]:'Aksara '+(i+1))+' · '+a.length+' goresan'
+    b.setAttribute('aria-pressed',cell===i);b.onclick=()=>act('cell',i);return b
+  }))
+  $('undo').disabled=$('clearAll').disabled=submitted||!ink[cell].length
+  $('next').disabled=cell===1
+  $('submit').disabled=submitted||ink.some(a=>!a.length)
+  $('feedback').textContent=submitted?[...word].map((c,i)=>c+' — '+correction(s,i)).join(' '):
+    guided?correction(s,cell):'Tulis kedua aksara sebelum memeriksa.'
+  paint()
+}
+function act(a,v){render(change(state,a,v))}
+function reset(guided){
+  $('steps').replaceChildren()
+  $('description').textContent='Pilih kasus untuk memulai ulang dengan contoh sintetis.'
+  for(const b of $('tabs').children)b.setAttribute('aria-pressed',false)
+  window.speechSynthesis?.cancel()
+  $('sound').textContent=guided?'Telusuri contoh. Koreksi muncul setelah tiap goresan.':'Dengarkan kata, lalu tulis dengan jari, tetikus, atau trackpad.'
+  render(start(guided, guided?'三十':'十二'))
+}
+$('blind').onclick=()=>reset(false);$('guide').onclick=()=>reset(true)
+$('restart').onclick=()=>reset(state.guided)
+$('hear').onclick=()=>{
+  const fail=()=>$('sound').textContent='Suara Mandarin tidak tersedia. Coba latihan berpandu.'
+  if(!window.speechSynthesis)return fail()
+  speechSynthesis.cancel()
+  const u=new SpeechSynthesisUtterance(state.word)
+  u.lang='zh-CN';u.rate=.8;u.onerror=e=>{if(!['interrupted','canceled'].includes(e.error))fail()}
+  speechSynthesis.speak(u)
+}
+$('next').onclick=()=>act('cell',1);$('undo').onclick=()=>act('undo')
+$('clearAll').onclick=()=>act('clear');$('submit').onclick=()=>act('submit')
+function point(e){
+  const r=pad.getBoundingClientRect()
+  return [(e.clientX-r.x)*100/r.width,(e.clientY-r.y)*100/r.height]
+}
+pad.onpointerdown=e=>{
+  if(pointer!==null||state.submitted||e.button!==0)return
+  pad.setPointerCapture(e.pointerId);pointer=e.pointerId;draft=[point(e)]
+}
+pad.onpointermove=e=>{if(pointer===e.pointerId){draft.push(point(e));paint()}}
+pad.onpointerup=e=>{
+  if(pointer!==e.pointerId)return
+  draft.push(point(e))
+  if(draft.some(([x,y])=>Math.hypot(x-draft[0][0],y-draft[0][1])>3))act('draw',draft)
+  else {draft=pointer=null;paint()}
+}
+pad.onlostpointercapture=e=>{if(pointer===e.pointerId){draft=pointer=null;paint()}}
+const scenarios=[
+  ['Variasi','Garis sedikit miring dan bergeser. Periksa apakah masih diterima.'],
+  ['Urutan salah','Urutan pada aksara pertama dibalik. Kapan koreksi muncul?'],
+  ['Belum lengkap','Coba kirim saat aksara kedua kosong.']
+]
+function example(n){
+  reset(false);render(start(false,'二十'))
+  $('description').textContent=scenarios[n][1]
+  Array.from($('tabs').children).forEach((b,i)=>b.setAttribute('aria-pressed',i===n))
+  const actions=[
+    ['Isi pertama',()=>{for(const [x,y,u,v] of (n===1?[...shapes.二].reverse():shapes.二))act('draw',[[x+4,y],[u,v+5]])}],
+    ['Isi kedua',()=>{act('cell',1);for(const [x,y,u,v] of shapes.十)act('draw',[[x,y],[u,v]])}],
+    ['Kirim',()=>act('submit')]
+  ]
+  if(n===2)actions.splice(1,0,['Coba kirim',()=>{act('submit');$('description').textContent='Masih terkunci. Isi aksara kedua.'}])
+  const buttons=actions.map(([title,fn],i)=>{
+    const b=document.createElement('button');b.textContent=title;b.disabled=i!==0
+    b.onclick=()=>{fn();b.disabled=true;if(buttons[i+1])buttons[i+1].disabled=false};return b
+  })
+  $('steps').replaceChildren(...buttons)
+}
+scenarios.forEach(([label],i)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>example(i);$('tabs').append(b)})
+reset(false)
+</script></html>

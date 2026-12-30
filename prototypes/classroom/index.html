@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sanci · Prototipe kelas</title>
+<style>
+body{max-width:650px;margin:auto;padding:20px;background:#f7f6ee;color:#163e36;font:16px/1.5 system-ui}
+h1,h2,p{margin:.5em 0}h1{font-size:26px}h2{font-size:18px}
+article{background:white;padding:18px;border-radius:18px;margin:16px 0}
+button{padding:10px 13px;margin:3px;border-radius:10px;font:inherit;color:inherit;background:transparent;border:1px solid #b1c4bb;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}button[aria-pressed=true],#controls button:first-child,#steps button:enabled{color:white;background:#116553}
+small{display:block;color:#506860}strong{display:block;font-size:32px}
+</style>
+<main>
+<h1>林老师 · Prototipe kelas</h1>
+<p>Apakah urutan mendengar, meniru, menebak arti, dan membuat kalimat terasa alami saat harus mengulang atau berhenti?</p>
+<small>Contoh buatan untuk pemula. Suara Mandarin lokal jika tersedia. Mikrofon dan hasil pengenalan disimulasikan. Tidak ada rekaman atau nilai.</small>
+<article aria-live="polite" id="lesson"></article>
+<div id="controls"></div>
+<h2>Coba skenario</h2>
+<nav id="tabs"></nav>
+<p id="guide"></p><div id="steps"></div>
+</main>
+<script>
+const phases=['Dengarkan','Tirukan 1/2','Tirukan 2/2','Tebak arti','Petunjuk lisan','Petunjuk gambar','Arti','Contoh','Buat kalimat sendiri','Tulis dari ingatan','Selesai']
+const initial=(phrase=false)=>({phrase,i:0,mode:'siap',note:'Putar suara guru untuk memulai.'})
+function change(s,a){
+ const {mode,i,phrase}=s
+ if(a==='word'||a==='phrase')return initial(a==='phrase')
+ if(a==='pause'&&i<10)return {...s,mode:'jeda',note:'Giliran ini dijeda. Jawaban sementara diabaikan.'}
+ if(mode==='jeda')return a==='resume'?{...s,mode:'siap',note:'Lanjutkan giliran yang sama.'}:s
+ if(mode==='guru')return a==='end'?{...s,mode:'siap',note:'Suara guru selesai.',i:i===0?1:i}:s
+ if(mode==='murid'){
+   if(a==='fail')return {...s,mode:'siap',note:'Suara kurang jelas. Silakan ulangi tanpa penalti.'}
+   if(a==='ok')return {...s,i:i>=3&&i<=5?6:i===8&&phrase?10:i+1,mode:'siap',note:'Jawaban diterima dalam simulasi.'}
+   return s
+ }
+ if(a==='play'&&i<10)return {...s,mode:'guru',note:'Dengarkan. Mikrofon terkunci.'}
+ if(a==='talk'&&((i>=1&&i<=5)||i===8))return {...s,mode:'murid',note:'Ucapkan jawaban, lalu pilih hasil simulasi.'}
+ if(a==='hint'&&i>=3&&i<=5)return {...s,i:i+1,note:'Bantuan dibuka.'}
+ if(a==='next'&&i>=6&&i<=9&&i!==8)return {...s,i:i+1,note:''}
+ return s
+}
+</script>
+<script>
+const labels={play:'Putar guru',end:'Akhiri suara',talk:'Mulai bicara',ok:'Diterima',fail:'Tidak terbaca',hint:'Petunjuk',next:'Lanjut',pause:'Interupsi',resume:'Kembali',word:'Ulang kata',phrase:'Ulang ungkapan'}
+const start='play end talk ok talk ok '
+const paths=[
+ ['Kata','Buka petunjuk satu per satu, lalu coba menulis.',false,start+'hint play end hint hint next play end next talk ok next'],
+ ['Gangguan','Coba bicara saat guru berbicara. Setelah jeda dan pengenalan gagal, periksa giliran yang aktif.',false,'play talk pause resume play end talk fail talk pause resume talk ok'],
+ ['Ungkapan','Berikan arti langsung. Setelah kalimat, periksa apakah kelas selesai tanpa menulis.',true,start+'talk ok next play end next talk ok']
+]
+let s=initial(),tab=0,index=0,voice=null,output=''
+const el=id=>document.getElementById(id)
+function cue(){
+ const w=s.phrase?'喝茶':'苹果'
+ return ['请听。'+w,'请跟我读。'+w,'再说一遍。'+w,'是什么意思？',s.phrase?'口渴的时候，可以喝这种饮料。用茶叶和热水做的。':'这是一种水果。它可以是红色的，也可以是绿色的。','请看图。',w,s.phrase?'我们一起喝茶吧。':'我喜欢吃苹果。','请造句。',w,''][s.i]
+}
+function stop(){
+ if(voice){voice=null;window.speechSynthesis.cancel()}
+ output=''
+}
+function run(a,guided=false){
+ if(!guided)index=-1
+ const old=s
+ s=change(s,a)
+ if(old.mode==='guru'&&s.mode!=='guru')stop()
+ if(a==='play'&&s.mode==='guru'&&old.mode!=='guru'){
+   const synth=window.speechSynthesis
+   const v=synth?.getVoices().find(v=>v.localService&&/^zh[-_]CN/i.test(v.lang))
+   output='Simulasi teks. Tekan Akhiri suara.'
+   if(v){
+     const u=voice=new SpeechSynthesisUtterance(cue())
+     u.voice=v;u.lang=v.lang;u.rate=.85
+     output='Suara lokal. Tekan Akhiri suara setelah mendengar.'
+     u.onerror=()=>{if(voice===u){output='Audio gagal. Gunakan teks.';draw()}}
+     u.onend=()=>{if(voice===u){output='Audio selesai. Tekan Akhiri suara.';draw()}}
+     synth.speak(u)
+   }
+ }
+ draw()
+}
+function buttons(id,list,callback,enabled,selected=()=>false){
+ el(id).replaceChildren(...list.map((text,k)=>{
+   const b=document.createElement('button')
+   b.textContent=text;b.disabled=!enabled(k);b.onclick=()=>callback(k)
+   if(selected(k))b.setAttribute('aria-pressed','true')
+   return b
+ }))
+}
+function reset(k){
+ stop();tab=k;index=0;s=initial(paths[k][2]);draw()
+}
+function draw(){
+ const {i,phrase,mode,note}=s
+ const w=phrase?'喝茶':'苹果'
+ const desc=phrase?'Minum teh':'Apel'
+ const example=phrase?'我们一起喝茶吧。':'我喜欢吃苹果。'
+ const text=['♪',w,w,w,w,phrase?'🍵':'🍎',w,example,w,'✎','很好！'][i]
+ const sub=['Putar suara lalu dengarkan.',phrase?'hē chá':'píngguǒ',phrase?'hē chá':'píngguǒ','Jawab dalam bahasa Indonesia.','Putar deskripsi dalam Mandarin.','Apa artinya?',desc,phrase?'Mari kita minum teh bersama.':'Saya suka makan apel.','Gunakan ungkapan atau kata ini.','Tulis di kertas, lalu tekan Lanjut.','Latihan selesai.'][i]
+ el('lesson').innerHTML='<small>'+(phrase?'Ungkapan':'Kosakata')+' · '+phases[i]+' · '+mode+'</small><strong>'+text+'</strong>'+sub+'<p>'+note+'</p>'+(mode==='guru'?'<b>'+(i===9?'Dengarkan kata yang tadi dipelajari.':cue())+'</b><small>'+output+'</small>':'')
+ const actions=Object.keys(labels).filter(a=>change(s,a)!==s)
+ if(i===5)labels.hint='Buka arti'
+ else labels.hint=i===4?'Lihat gambar':'Petunjuk'
+ buttons('controls',actions.map(a=>labels[a]),k=>run(actions[k]),()=>true)
+ buttons('tabs',paths.map(p=>p[0]),reset,()=>true,k=>tab===k)
+ const path=paths[tab][3].split(' ')
+ el('guide').textContent=index<0?'Pilih skenario untuk mulai lagi.':index===path.length?'Skenario selesai. Pilih tab untuk mengulang.':paths[tab][1]
+ buttons('steps',path.map((a,k)=>(k+1)+'. '+(a==='hint'?'Bantuan':labels[a])),k=>{index++;run(path[k],true)},k=>k===index)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&s.i<10)run('pause')})
+window.addEventListener('pagehide',stop)
+draw()
+</script></html>

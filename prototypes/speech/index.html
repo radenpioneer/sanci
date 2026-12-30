@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Sanci · Mandarin trial rehearsal</title>
+<style>
+body{margin:2rem auto;padding:0 1rem;max-width:48rem;color:#182b28;font:1rem/1.55 system-ui}
+button{font:inherit;padding:.45rem .7rem;background:white;border:1px solid #b8cdc6;border-radius:.5rem;margin:.2rem;cursor:pointer}
+button[aria-pressed=true],button:hover:enabled{background:#14634e;color:white}
+section{background:#eaf5f0;border-radius:.6rem;padding:1rem}
+h2{font-size:1.15rem} td,th{text-align:left;padding:.4rem;border-bottom:1px solid #ddd}
+div{overflow:auto} table{width:100%;font-size:.9rem}
+</style>
+<h1>Can we trust the tone feedback?</h1>
+<p><strong>Throwaway simulation.</strong> Can we distinguish uncertain audio from an error and still respond within three seconds? All judgments and times are invented. No microphone, network, storage or real consent. Reload to clear.</p>
+<section aria-live="polite" id="report"></section>
+<h2>Try a simulated event</h2>
+<div id="actions"></div>
+<h2>Guided rehearsals</h2>
+<p>Choosing a scenario resets the run. Follow the numbered steps.</p>
+<nav id="tabs"></nav>
+<p id="hint"></p>
+<div id="steps"></div>
+<h2>Simulated observations</h2>
+<div><table><thead><tr><th>Sample</th><th>Reviewer</th><th>System</th><th>Result</th><th>ms</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>Only spoken attempts with returned feedback enter timing. A retry is unscored. Transcription alone cannot verify tone. A wrong decision here flags a system error and never changes learner progress.</p>
+<details><summary>Before any real trial</summary>
+<p>Get separate consent per processor. Keep audio out of logs and delete temporary copies within 24 hours. Have a Mandarin speaker review reference audio versus synthesized prompts and label matched correct and mistoned samples, neutral tones, sandhi, noise and silence.</p>
+<p>Start with Cloudflare delivery and transcription. Compare a dedicated service only for observed gaps with fresh consent. Separate phone and Mac runs. Record per-tone errors, retries, billed usage and normal-network time from end of speech to feedback. Review median and p95 against 3,000 ms. No provider decision follows from these samples.</p></details>
+<script>
+const samples = {
+  voice:['Synthesized 妈 mā','clear','playback','Accepted prompt',null],
+  badVoice:['Synthesized 马 mǎ','wrong tone','playback','Replace prompt',null],
+  right:['妈 mā','correct','accept','Match',1100],
+  wrong:['妈 → 马 mǎ','incorrect','reject','Match',1500],
+  missed:['妈 → 骂 mà','incorrect','accept','False accept',1800],
+  rejected:['你好 ní hǎo','correct','reject','False reject',3200],
+  neutral:['妈妈 māma','correct','transcript only','Retry',1250],
+  noise:['Noise','unclear','uncertain','Retry',2400],
+  silence:['Silence','unclear','no speech','Retry',900],
+  failure:['Outage','unknown','unavailable','Retry',null]
+}
+function start(){return {consent:false,log:[],note:'Waiting for simulated consent.'}}
+function update(s,event){
+  if(event==='reset')return start()
+  if(event==='allow')return {...s,consent:true,note:'Simulation enabled for the Cloudflare path.'}
+  if(event==='stop')return {...s,consent:false,note:'Stopped. Previous synthetic rows remain until reset.'}
+  if(!s.consent)return {...s,note:'Blocked. No sample processed.'}
+  const row=samples[event]
+  return {...s,log:[...s.log,row],note:row[0]+' · '+row[3]}
+}
+function summarize(log){
+  const times=log.map(r=>r[4]).filter(Number.isFinite).sort((a,b)=>a-b)
+  const n=times.length
+  const count=(i,value)=>log.filter(r=>r[i]===value).length
+  const judged=log.filter(r=>['accept','reject'].includes(r[2]))
+  const total=value=>judged.filter(r=>r[1]===value).length
+  return [
+    'False accepts '+count(3,'False accept')+'/'+total('incorrect'),
+    'False rejects '+count(3,'False reject')+'/'+total('correct'),
+    'Unscored retries '+count(3,'Retry'),
+    n ? 'Median '+(times[Math.floor((n-1)/2)]+times[Math.floor(n/2)])/2+' ms · p95 '+times[Math.ceil(.95*n)-1]+' ms · Within 3 s '+times.filter(t=>t<=3000).length+'/'+n : 'No timings yet'
+  ]
+}
+</script>
+<script>
+const labels={allow:'Simulate consent',stop:'Withdraw',reset:'Reset',voice:'Clear voice',badVoice:'Faulty voice',right:'Correct mā',wrong:'Wrong mǎ',missed:'Missed mà',rejected:'Valid sandhi rejected',neutral:'Transcript only',noise:'Noise',silence:'Silence',failure:'Outage'}
+const tours=[
+  ['Tone contrast','Check playback quality, then compare correct and changed tones.','allow','voice','right','wrong','missed'],
+  ['Uncertainty','Watch the retry count and the number of judged attempts.','allow','badVoice','neutral','noise','silence','failure','right'],
+  ['False rejection','A correct spoken form is rejected and feedback arrives late.','allow','right','rejected'],
+  ['Consent','Attempt a sample before consent and again after withdrawal.','right','allow','right','stop','wrong']
+]
+const el=id=>document.getElementById(id)
+let state,active,step
+function button(parent,label,click){
+  const b=document.createElement('button')
+  b.textContent=label
+  b.onclick=click
+  el(parent).append(b)
+  return b
+}
+function render(){
+  el('report').innerHTML='<strong>'+state.note+'</strong><br>Simulated consent '+(state.consent?'on':'off')+' · '+state.log.length+' samples<br>'+summarize(state.log).join('<br>').replaceAll(' 0/0',' —')
+  el('rows').innerHTML=state.log.map(row=>'<tr>'+row.map(v=>'<td>'+(v??'—')+'</td>').join('')+'</tr>').join('')
+  Array.from(el('tabs').children).forEach((b,i)=>b.setAttribute('aria-pressed',i===active))
+  el('steps').replaceChildren()
+  el('hint').textContent=active===null?'Free play. Select a scenario to restart.':tours[active][1]
+  if(active!==null)tours[active].slice(2).forEach((key,i)=>{
+    button('steps',(i+1)+'. '+labels[key],()=>{state=update(state,key);step++;render()}).disabled=i!==step
+  })
+}
+function select(i){active=i;state=start();step=0;render()}
+Object.entries(labels).forEach(([key,label])=>button('actions',label,()=>{active=null;state=update(state,key);render()}))
+tours.forEach(([name],i)=>button('tabs',name,()=>select(i)))
+select(0)
+</script>
+</html>
